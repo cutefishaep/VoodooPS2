@@ -20,8 +20,8 @@
  * @APPLE_LICENSE_HEADER_END@
  */
 
-#define DISABLE_CLOCKS_IRQS_BEFORE_SLEEP 1
-#define FULL_INIT_AFTER_WAKE 1
+#define DISABLE_CLOCKS_IRQS_BEFORE_SLEEP 0
+#define FULL_INIT_AFTER_WAKE 0
 
 #include <IOKit/IOService.h>
 #include <IOKit/IOWorkLoop.h>
@@ -1840,7 +1840,7 @@ void ApplePS2Controller::setPowerStateGated( UInt32 powerState )
         //    First Mouse, then Keyboard.
             
         dispatchDriverPowerControl( kPS2C_DisableDevice, kPS2AuxIdx );
-        dispatchDriverPowerControl( kPS2C_DisableDevice, kPS2KbdIdx );
+        // Skip disabling keyboard (0xF5) on sleep (i8042.dumbkbd workaround for AMD Ryzen EC)
 
         // 3. Freeze the request queue and drop all data received over
         //    the PS/2 port.
