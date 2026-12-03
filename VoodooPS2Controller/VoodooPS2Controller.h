@@ -115,7 +115,7 @@ class ApplePS2MouseDevice;
 // as packets later in the workloop.
 
 #define HANDLE_INTERRUPT_DATA_LATER 0
-#define WATCHDOG_TIMER 0
+#define WATCHDOG_TIMER 1
 
 // Interrupt definitions.
 
@@ -144,7 +144,7 @@ class ApplePS2MouseDevice;
 
 // Watchdog timer definitions
 
-#define kWatchdogTimerInterval  100
+#define kWatchdogTimerInterval  10
 
 // Enable Mux commands
 // Constants are from Linux
@@ -279,7 +279,10 @@ private:
   IOCommandGate*           _cmdGate {nullptr};
 #if WATCHDOG_TIMER
   IOTimerEventSource*      _watchdogTimer {nullptr};
+  UInt32                   _watchdogKeys {0};
+  UInt32                   _lastReportedWatchdogKeys {0};
 #endif
+  UInt32                   _wakeCount {0};
   OSDictionary*            _rmcfCache {nullptr};
   const OSSymbol*          _deliverNotification {nullptr};
   const OSSymbol*          _smbusCompanion {nullptr};

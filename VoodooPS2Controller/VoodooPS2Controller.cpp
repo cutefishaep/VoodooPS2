@@ -147,8 +147,13 @@ void ApplePS2Controller::interruptHandlerKeyboard(OSObject*, void* refCon, IOSer
 
 void ApplePS2Controller::onWatchdogTimer()
 {
-    if (!_ignoreInterrupts)
+    if (!_ignoreInterrupts && !_hardwareOffline)
         handleInterrupt(true);
+    if (_watchdogKeys != _lastReportedWatchdogKeys)
+    {
+        _lastReportedWatchdogKeys = _watchdogKeys;
+        setProperty("WatchdogKeys", _watchdogKeys, 32);
+    }
     _watchdogTimer->setTimeoutMS(kWatchdogTimerInterval);
 }
 
@@ -196,9 +201,8 @@ void ApplePS2Controller::handleInterrupt(bool watchdog)
         ml_set_interrupts_enabled(enable);
       
 #if WATCHDOG_TIMER
-        //REVIEW: remove this debug eventually...
         if (watchdog)
-            IOLog("%s:handleInterrupt(kDT_Watchdog): %s = %02x\n", getName(), port > kPS2KbdIdx ? "mouse" : "keyboard", data);
+            _watchdogKeys++;
 #endif
       
         port = getPortFromStatus(status);
@@ -236,9 +240,8 @@ void ApplePS2Controller::handleInterrupt(bool watchdog)
         UInt8 data = inb(kDataPort);
         port = getPortFromStatus(status);
 #if WATCHDOG_TIMER
-        //REVIEW: remove this debug eventually...
         if (watchdog)
-            IOLog("%s:handleInterrupt(kDT_Watchdog): %s = %02x\n", getName(), port > kPS2KbdIdx ? "mouse" : "keyboard", data);
+            _watchdogKeys++;
 #endif
         dispatchDriverInterrupt(port, data);
         IODelay(kDataDelay);
@@ -1846,6 +1849,10 @@ void ApplePS2Controller::setPowerStateGated( UInt32 powerState )
         //    the PS/2 port.
 
         _hardwareOffline = true;
+#if WATCHDOG_TIMER
+        if (_watchdogTimer)
+            _watchdogTimer->cancelTimeout();
+#endif
 
         // 4. Disable the PS/2 port.
 
@@ -1907,11 +1914,17 @@ void ApplePS2Controller::setPowerStateGated( UInt32 powerState )
           enableMuxPorts();
         }
 
+        {
+        UInt8 stBefore = inb(kCommandPort);
+        writeCommandPort(kCP_EnableKeyboardClock);
+        flushDataPort();
+
         DEBUG_LOG("%s: setCommandByte for wake 1\n", getName());
+        UInt8 cmdBefore;
         if (!_kbdOnly)
-            setCommandByte(0, kCB_DisableKeyboardClock | kCB_DisableMouseClock | kCB_EnableKeyboardIRQ | kCB_EnableMouseIRQ);
+            cmdBefore = setCommandByte(kCB_TranslateMode | kCB_SystemFlag, kCB_DisableKeyboardClock | kCB_DisableMouseClock | kCB_EnableKeyboardIRQ | kCB_EnableMouseIRQ);
         else
-            setCommandByte(0, kCB_DisableKeyboardClock | kCB_EnableKeyboardIRQ | kCB_EnableMouseIRQ);
+            cmdBefore = setCommandByte(kCB_TranslateMode | kCB_SystemFlag, kCB_DisableKeyboardClock | kCB_EnableKeyboardIRQ | kCB_EnableMouseIRQ);
 
         // 2. Unblock the request queue and wake up all driver threads
         //    that were blocked by submitRequest().
@@ -1936,11 +1949,28 @@ void ApplePS2Controller::setPowerStateGated( UInt32 powerState )
         // 4. Now safe to enable the IRQs...
             
         DEBUG_LOG("%s: setCommandByte for wake 2\n", getName());
+        UInt8 cmdAfter;
         if (!_kbdOnly)
-            setCommandByte(kCB_EnableKeyboardIRQ | kCB_EnableMouseIRQ | kCB_SystemFlag, 0);
+            cmdAfter = setCommandByte(kCB_EnableKeyboardIRQ | kCB_EnableMouseIRQ | kCB_TranslateMode | kCB_SystemFlag, kCB_DisableKeyboardClock | kCB_DisableMouseClock);
         else
-            setCommandByte(kCB_EnableKeyboardIRQ | kCB_SystemFlag, 0);
+            cmdAfter = setCommandByte(kCB_EnableKeyboardIRQ | kCB_TranslateMode | kCB_SystemFlag, kCB_DisableKeyboardClock);
+        if (_interruptInstalledKeyboard)
+        {
+            getProvider()->disableInterrupt(kIRQ_Keyboard);
+            getProvider()->enableInterrupt(kIRQ_Keyboard);
+        }
         --_ignoreInterrupts;
+#if WATCHDOG_TIMER
+        if (_watchdogTimer)
+            _watchdogTimer->setTimeoutMS(kWatchdogTimerInterval);
+#endif
+        _wakeCount++;
+        setProperty("WakeCount", _wakeCount, 32);
+        setProperty("WakeStatusBefore", (UInt32)stBefore, 32);
+        setProperty("WakeCmdBefore", (UInt32)cmdBefore, 32);
+        setProperty("WakeCmdAfter", (UInt32)cmdAfter, 32);
+        setProperty("WakeStatusAfter", (UInt32)inb(kCommandPort), 32);
+        }
         break;
 
       default:
